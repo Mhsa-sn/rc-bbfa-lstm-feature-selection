@@ -1,0 +1,6 @@
+yr
+workingday
+temp
+atemp
+windspeed
+mnth_cos
