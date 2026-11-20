@@ -1,4 +1,3 @@
-
 from pathlib import Path
 import numpy as np
 
@@ -7,50 +6,113 @@ from rc_bbfa_lstm.pipeline import run_experiment
 
 def main():
 
-    print("=" * 60)
+    print("=" * 65)
     print("RC-BBFA-LSTM FEATURE SELECTION")
-    print("=" * 60)
+    print("=" * 65)
 
-    # Run experiment
+    # ==========================================
+    # 1. Run Experiment
+    # ==========================================
+
     results = run_experiment()
 
-    # Create output directory
+    # ==========================================
+    # 2. Create Output Directory
+    # ==========================================
+
     output_dir = Path("outputs")
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # Extract results
-    best_solution = results["best_solution"]
-    history = results["convergence_history"]
+    # ==========================================
+    # 3. Extract Results
+    # ==========================================
 
-    # Extract selected features
-    number_of_features = len(best_solution) - 1
+    best_mask = results["best_mask"]
 
-    selected_features = np.where(
-        best_solution[:number_of_features] == 1
-    )[0]
+    selected_features = results["selected_features"]
 
-    best_mse = best_solution[number_of_features]
+    search_history = results["search_history"]
 
-    # Save results
-    np.save(output_dir / "best_solution.npy", best_solution)
+    comparison_df = results["comparison"]
+
+    # Fitness and number of selected features
+    best_fitness = search_history[-1, -2]
+
+    number_of_features = int(best_mask.sum())
+
+    selected_indices = np.where(best_mask)[0]
+
+    # ==========================================
+    # 4. Save Feature Selection Results
+    # ==========================================
+
+    np.save(
+        output_dir / "best_solution.npy",
+        search_history[-1]
+    )
 
     np.save(
         output_dir / "selected_features.npy",
-        selected_features
+        selected_indices
     )
 
     np.save(
         output_dir / "convergence_history.npy",
-        np.asarray(history)
+        np.asarray(search_history)
     )
 
-    # Display results
+    np.save(
+        output_dir / "best_feature_mask.npy",
+        best_mask
+    )
+
+    # ==========================================
+    # 5. Save Selected Feature Names
+    # ==========================================
+
+    with open(
+        output_dir / "selected_feature_names.txt",
+        "w",
+        encoding="utf-8"
+    ) as file:
+
+        for feature in selected_features:
+            file.write(feature + "\n")
+
+    # ==========================================
+    # 6. Save Model Comparison
+    # ==========================================
+
+    comparison_df.to_csv(
+        output_dir / "model_comparison.csv",
+        index=False
+    )
+
+    # ==========================================
+    # 7. Display Results
+    # ==========================================
+
     print("\nEXPERIMENT COMPLETED")
-    print("-" * 60)
-    print("Selected feature indices:", selected_features)
-    print("Number of selected features:", len(selected_features))
-    print("Best MSE:", best_mse)
-    print("Results saved in:", output_dir.resolve())
+    print("-" * 65)
+
+    print("\nSelected feature indices:")
+    print(selected_indices)
+
+    print("\nSelected feature names:")
+    for feature in selected_features:
+        print("-", feature)
+
+    print("\nNumber of selected features:", number_of_features)
+
+    print("Best validation fitness:", best_fitness)
+
+    print("\nModel Comparison:")
+    print(comparison_df.to_string(index=False))
+
+    print("\nResults saved in:")
+    print(output_dir.resolve())
+
+    print("=" * 65)
 
 
 if __name__ == "__main__":
