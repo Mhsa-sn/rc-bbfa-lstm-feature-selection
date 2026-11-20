@@ -1,0 +1,3 @@
+Model,Features,Selected feature names,Lookback,MSE,RMSE,MAE,R2
+Baseline LSTM,16,"yr, holiday, workingday, temp, atemp, hum, windspeed, season_sin, season_cos, mnth_sin, mnth_cos, weekday_sin, weekday_cos, weathersit_1, weathersit_2, weathersit_3",10,3952701.896156736,1988.1403109832909,1706.2527185388512,0.015133857888169788
+RC-BBFA + LSTM,6,"yr, workingday, temp, atemp, windspeed, mnth_cos",10,2546846.7260650503,1595.8843084838732,1290.807590793919,0.36542062226127214

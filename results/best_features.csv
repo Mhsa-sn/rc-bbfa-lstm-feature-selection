@@ -1,0 +1,2 @@
+yr,holiday,workingday,temp,atemp,hum,windspeed,season_sin,season_cos,mnth_sin,mnth_cos,weekday_sin,weekday_cos,weathersit_1,weathersit_2,weathersit_3,fitness,n_selected
+1.0,0.0,1.0,1.0,1.0,0.0,1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.05952365022060787,6.0
