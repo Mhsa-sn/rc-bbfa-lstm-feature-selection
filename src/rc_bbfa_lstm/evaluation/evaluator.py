@@ -1,88 +1,159 @@
 
 import numpy as np
+import tensorflow as tf
+
+from sklearn.metrics import mean_squared_error
+from tensorflow.keras.callbacks import EarlyStopping
 
 from rc_bbfa_lstm.models.lstm_model import LSTMModel
 
 
 class FeatureSelectionEvaluator:
-    def __init__(self, window_size=10, epoch=8, batch_size=64):
-        self.window_size = window_size
-        self.epoch = epoch
+
+    def __init__(
+        self,
+        X_train,
+        y_train,
+        X_val,
+        y_val,
+        search_epochs=15,
+        batch_size=64,
+        patience=3,
+        feature_penalty=0.001,
+        random_state=42
+    ):
+
+        self.X_train = X_train
+        self.y_train = y_train
+
+        self.X_val = X_val
+        self.y_val = y_val
+
+        self.search_epochs = search_epochs
         self.batch_size = batch_size
+        self.patience = patience
+
+        self.feature_penalty = feature_penalty
+        self.random_state = random_state
+
+        self.n_features = X_train.shape[2]
+
         self.lstm_model = LSTMModel()
 
-    @staticmethod
-    def split_sequence(sequence, window_size):
-        X = []
-        y = []
+        # Cache to avoid evaluating duplicate masks
+        self.fitness_cache = {}
 
-        for i in range(len(sequence)):
-            end_idx = i + window_size
+    def model_result(self, mask):
 
-            if end_idx > len(sequence) - 1:
-                break
+        mask = np.asarray(mask, dtype=bool).copy()
 
-            seq_x = sequence.iloc[i:end_idx, 1:]
-            seq_y = sequence.iloc[end_idx, 0]
+        if mask.sum() == 0:
+            return np.inf
 
-            X.append(seq_x)
-            y.append(seq_y)
+        if len(mask) != self.n_features:
+            raise ValueError("Invalid feature mask length.")
 
-        return np.array(X), np.array(y)
+        key = tuple(mask.astype(int))
 
-    def model_result(self, pop, df):
-        print(pop)
+        if key in self.fitness_cache:
+            return self.fitness_cache[key]
 
-        r, c = df.shape
-        window_size = self.window_size
+        # Select input features
+        X_train_selected = self.X_train[:, :, mask]
+        X_val_selected = self.X_val[:, :, mask]
 
-        # Ensure the response column is selected
-        pop[0] = 1
+        # Reproducibility
+        tf.keras.backend.clear_session()
+        tf.keras.utils.set_random_seed(self.random_state)
 
-        data = df.copy()
-
-        cols_to_remove = data.columns[pop == 0]
-        data.drop(cols_to_remove, axis=1, inplace=True)
-
-        # Training data
-        train = data.iloc[:-int(r / 10)]
-
-        X_train, y_train = self.split_sequence(
-            train, window_size=window_size
+        # Create model
+        model = self.lstm_model.create_model(
+            X_train_selected
         )
 
-        # Test data
-        z = int(r / 10) + window_size
-        test = data.iloc[-z:]
-
-        X_test, y_test = self.split_sequence(
-            test, window_size=window_size
+        model.compile(
+            optimizer='adam',
+            loss='mse',
+            metrics=['mae']
         )
 
-        predictions, history, model, mse, rmse = (
-            self.lstm_model.train_and_predict(
-                X_train,
-                y_train,
-                X_test,
-                y_test,
-                self.epoch,
-                self.batch_size
-            )
+        early_stop = EarlyStopping(
+            monitor='val_loss',
+            patience=self.patience,
+            restore_best_weights=True
         )
 
-        del model, history, predictions, rmse
-        del X_train, y_train, X_test, y_test, data
+        # Train candidate model
+        model.fit(
+            X_train_selected,
+            self.y_train,
+            validation_data=(
+                X_val_selected,
+                self.y_val
+            ),
+            epochs=self.search_epochs,
+            batch_size=self.batch_size,
+            callbacks=[early_stop],
+            shuffle=False,
+            verbose=0
+        )
 
-        return mse
+        # Validation prediction
+        val_predictions = model.predict(
+            X_val_selected,
+            verbose=0
+        ).reshape(-1)
 
-    def evaluate(self, pop, df):
-        pop_rows, pop_cols = pop.shape
+        val_mse = mean_squared_error(
+            self.y_val,
+            val_predictions
+        )
 
-        eff = np.zeros((pop_rows, pop_cols + 2))
-        eff[:, :pop_cols] = pop
+        # Fitness calculation
+        fitness = float(
+            val_mse +
+            self.feature_penalty *
+            (mask.sum() / self.n_features)
+        )
+
+        self.fitness_cache[key] = fitness
+
+        del model
+        tf.keras.backend.clear_session()
+
+        return fitness
+
+    def evaluate(self, population):
+
+        population = np.asarray(
+            population,
+            dtype=np.int8
+        )
+
+        pop_rows, pop_cols = population.shape
+
+        evaluated = np.zeros(
+            (pop_rows, pop_cols + 2),
+            dtype=float
+        )
+
+        evaluated[:, :pop_cols] = population
 
         for i in range(pop_rows):
-            eff[i, pop_cols] = self.model_result(pop[i], df)
-            eff[i, pop_cols + 1] = np.sum(eff[i, :pop_cols])
 
-        return eff
+            mask = population[i].copy()
+
+            # Ensure at least one selected feature
+            if mask.sum() == 0:
+                mask[np.random.randint(0, pop_cols)] = 1
+
+            fitness = self.model_result(mask)
+
+            evaluated[i, pop_cols] = fitness
+
+            evaluated[i, pop_cols + 1] = mask.sum()
+
+            # Store repaired mask
+            evaluated[i, :pop_cols] = mask
+
+        return evaluated
