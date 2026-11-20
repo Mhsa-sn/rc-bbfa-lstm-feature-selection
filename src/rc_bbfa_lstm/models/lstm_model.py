@@ -24,11 +24,17 @@ class LSTMModel:
     def create_model(self, X_train):
         model = Sequential()
 
+        # Define input shape explicitly
+        model.add(
+            tf.keras.Input(
+                shape=(X_train.shape[1], X_train.shape[2])
+            )
+        )
+
         model.add(
             LSTM(
                 64,
                 return_sequences=True,
-                input_shape=(X_train.shape[1], X_train.shape[2]),
                 kernel_regularizer=l2(0.001)
             )
         )
